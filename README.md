@@ -1,4 +1,4 @@
-# Huellero YZ — Setup web 0.1.1 (preliminar)
+# Huellero YZ — Setup web 0.1.2 (preliminar)
 
 Instalador público para una **instalación nueva y aislada de prueba**, no una actualización del hosting actual. No incluye código privado, SQL, credenciales ni datos reales. El código del hosting conserva referencias institucionales y URLs existentes; la personalización integral y la reorganización del menú son fases posteriores.
 
@@ -14,7 +14,7 @@ Publicar las dos Releases privadas, inicialmente como preliminares (no borradore
 
 ## Subida del instalador público
 
-Perfil `huelleroyz_hosting_instalador` en GitHub Manager, destino `m4570r2/huellero-yz-hosting-instalador`, sin workflow. Descomprimir el ZIP en ENTRADA, subir únicamente estos dos archivos y confirmar PUBLICO y SUBIR. No se necesita una Release pública.
+Perfil `huelleroyz_hosting_instalador` en GitHub Manager, destino `m4570r2/huellero-yz-hosting-instalador`, sin workflow. Descomprimir el ZIP en ENTRADA, subir únicamente estos dos archivos y confirmar PUBLICO y SUBIR. Publicar opcionalmente una Release preliminar v0.1.2 con setup.php y SHA256.txt. No usar latest para esta versión preliminar.
 
 ## Preparación en cPanel (incluye restricción public_html)
 
@@ -33,7 +33,7 @@ Perfil `huelleroyz_hosting_instalador` en GitHub Manager, destino `m4570r2/huell
                └── setup.php
    ```
 
-   No colocar claves ni directorios privados en el padre web de `public`. Si existe el setup anterior en ese padre, retirarlo y reemplazarlo por la versión 0.1.1 dentro de `public`. Si hubo una clave antigua allí, retirarla y generar una nueva fuera de `public_html`. El padre web debe contener solo `public` y, opcionalmente, `.well-known` (no enlaces). La raíz privada debe estar vacía salvo `.setup-key`; la raíz web debe estar vacía salvo `setup.php` y `.well-known`.
+   No colocar claves ni directorios privados en el padre web de `public`. Si existe el setup anterior en ese padre, retirarlo y reemplazarlo por la versión 0.1.2 dentro de `public`. Si hubo una clave antigua allí, retirarla y generar una nueva fuera de `public_html`. El padre web debe contener solo `public` y, opcionalmente, `.well-known` (no enlaces). La raíz privada debe estar vacía salvo `.setup-key`; la raíz web debe estar vacía salvo `setup.php` y `.well-known`.
 
    **Modo independiente:** sigue disponible el diseño original con DocumentRoot apuntando a `public/` dentro de un directorio de aplicación fuera de todas las raíces web. En ese caso, `.setup-key` se crea en el padre de `public`.
 
@@ -57,7 +57,7 @@ Perfil `huelleroyz_hosting_instalador` en GitHub Manager, destino `m4570r2/huell
 - El paquete original se conserva completo en la carpeta privada, incluidos sus scripts PHP originales y recursos. El instalador genera 55 puentes PHP en la raíz web; cada puente exige el host y DocumentRoot correctos, HTTPS y una instalación completada. El código PHP original mantiene sus referencias a `__DIR__` y a los archivos vecinos. Se copian los otros 82 archivos públicos sin cambios (incluida la protección .htaccess original). No se crean enlaces simbólicos.
 - La base de datos, configuración, staging, autorización y marcadores permanecen fuera de `public_html`. Los puentes intentan dirigir los errores PHP a un archivo privado. Se requiere comprobar en el hosting que PHP tiene permisos de acceso y que los logs no se publican.
 - Es una distribución experimental: los cambios futuros en recursos públicos (CSS, JS, APK, paquetes de cliente y nuevas entradas PHP) necesitarán sincronización explícita con la raíz web. No ejecutar actualizadores históricos sobre esta estructura hasta adaptar su mecanismo de publicación. No utilizar terminales reales ni conectar servicios de producción; el código original aún conserva URLs históricas.
-- Pruebas locales: sintaxis PHP del instalador y 55 puentes, copia idéntica de 82 recursos, rutas privadas, permisos, bloqueo por host/DocumentRoot/HTTPS, bloqueo por instalación parcial, carga de un script de prueba con includes relativos y compatibilidad con el modo independiente. No se ha ejecutado una instalación completa contra GitHub privado/MySQL ni el dashboard en cPanel.
+- Se conserva la implementación de puentes y recursos de 0.1.1. En 0.1.2 se verificó sintaxis PHP y JavaScript, hashes de los paquetes y consulta concurrente de eventos mediante un entorno local de prueba con instalación simulada (éxito y error, sesión ajena denegada). No se ha ejecutado una instalación completa contra GitHub privado/MySQL ni validado visualmente en navegador por restricciones del entorno de pruebas.
 
 ## Protección y recuperación
 
@@ -66,3 +66,14 @@ Perfil `huelleroyz_hosting_instalador` en GitHub Manager, destino `m4570r2/huell
 - La marca `.setup-installed` bloquea nuevas ejecuciones y se elimina la autorización local al finalizar. No volver a subir setup.php al entorno instalado.
 - SHA256 fija los bytes revisados; no constituye una firma digital independiente. La autenticidad del instalador público depende de verificar su origen y controlar el repositorio público. Se conserva el Firmador Ed25519 para las actualizaciones Windows, independiente de este setup.
 - No incluye importación de datos reales, actualización de producción, personalización completa, validación legal, ni migraciones futuras. Pendiente prueba integral MySQL/cPanel y de todos los módulos. No declarar listo para producción.
+
+## Novedades de 0.1.2: asistente gráfico y progreso
+
+- Seis pantallas con navegación Atrás/Continuar, revisión previa sin mostrar secretos, transiciones CSS y diseño adaptable. Respeta la preferencia de movimiento reducido. Sin librerías ni recursos externos.
+- Al instalar, una petición POST ejecuta la lógica original; una segunda petición consulta periódicamente eventos privados del mismo intento, con sesión autorizada y liberación del bloqueo de sesión.
+- El registro incluye conexión a GitHub por paquete, consulta de Release, descarga, validación SHA256, extracción, comprobación MySQL, sentencias SQL ejecutadas, verificación de objetos, configuración, publicación y cierre. El porcentaje es ponderado por etapas; no es una predicción de tiempo ni un porcentaje exacto de bytes de descarga.
+- Los eventos se escriben en .setup-status fuera de public_html (modo cPanel), sin credenciales ni SQL completo. Se conserva el registro después del éxito para consulta de la sesión autorizada (hasta una hora); retirar setup.php al finalizar.
+- El servidor debe permitir al menos dos solicitudes PHP concurrentes del mismo usuario para el visor en vivo. Si el hosting serializa o encola solicitudes, los eventos pueden llegar agrupados o al final. No se simula avance. Sin JavaScript se mantiene la instalación por formulario completo sin visor en vivo.
+- Si se pierde la respuesta del POST, no reiniciar: el servidor podría continuar trabajando. Revisar los eventos y marcas privadas. No borrar automáticamente el estado ni la base.
+- Mantiene los mismos ZIP, hashes y tag v2026.12.14. No modifica el dashboard ni los paquetes privados.
+- Es solo para instalaciones nuevas; no sustituir el instalador en un entorno ya instalado para intentar volver a ejecutar. Probar en otro subdominio y base vacía, con certificado válido.
