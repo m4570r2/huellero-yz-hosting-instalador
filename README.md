@@ -1,12 +1,17 @@
-# Huellero YZ — Setup web 0.1.2.1
+# Huellero YZ — Setup web 0.1.3
 
 Guía completa de instalación del hosting en cPanel · Versión preliminar
 
-**Instalador de referencia:** Huellero YZ Setup 0.1.2.1 (preliminar)  
+**Instalador de referencia:** Huellero YZ Setup 0.1.3 (preliminar)  
 **Modalidad:** instalación nueva en hosting compartido con DocumentRoot restringido a `public_html`.  
 **Ejemplo:** `dev.huellero.carnesdiaz.cl`.
 
 > Esta guía sirve para una instalación nueva. No ejecutar sobre una instalación existente ni utilizar la base de datos de producción. Las rutas y nombres del ejemplo deben adaptarse al dominio y a la cuenta cPanel de cada empresa.
+
+
+## Instalaciones existentes: Update 0.1.0 (piloto R28)
+
+**No vuelva a ejecutar `setup.php` sobre una instalación existente.** Para actualizar una instalación creada con Setup, utilice `update.php`, documentado al final de esta guía. El instalador 0.1.3 descarga Hosting R28 desde `v2026.12.15-r28` y Database desde `v2026.12.14`. No requiere aplicar el parche R28 después de una instalación nueva.
 
 ## 1. Requisitos previos
 
@@ -102,7 +107,7 @@ Aquí se subirá únicamente `setup.php` antes de iniciar la instalación. El di
             └── setup.php
 ```
 
-En el modo cPanel de 0.1.2.1, tanto el padre de `public` como `public` admiten los siguientes metadatos: `.well-known` como carpeta, `.ftpquota` como archivo regular de hasta 1024 bytes y `cgi-bin` únicamente si está vacío. No se admiten enlaces simbólicos para estos elementos. Conservar los metadatos del proveedor. Antes de instalar, la carpeta privada solo puede contener `.setup-key`; la carpeta `public` solo puede contener `setup.php` y los metadatos permitidos. No dejar un ZIP, un README ni un `index.php` de una instalación anterior.
+En el modo cPanel de 0.1.3, tanto el padre de `public` como `public` admiten los siguientes metadatos: `.well-known` como carpeta, `.ftpquota` como archivo regular de hasta 1024 bytes y `cgi-bin` únicamente si está vacío. No se admiten enlaces simbólicos para estos elementos. Conservar los metadatos del proveedor. Antes de instalar, la carpeta privada solo puede contener `.setup-key`; la carpeta `public` solo puede contener `setup.php` y los metadatos permitidos. No dejar un ZIP, un README ni un `index.php` de una instalación anterior.
 
 **Modo independiente (alternativo):** si el proveedor permite DocumentRoot fuera de `public_html`, se puede utilizar una carpeta exclusiva de aplicación fuera de todas las raíces web, con `public/` como raíz web y `.setup-key` en el padre de `public/`. El resto de esta guía usa el modo cPanel restringido.
 
@@ -198,12 +203,12 @@ Debe indicar `Formato OK` y `Permisos: 0600`. Si aparece autorización inválida
 
 Repositorio público: <https://github.com/m4570r2/huellero-yz-hosting-instalador>
 
-Release de referencia: <https://github.com/m4570r2/huellero-yz-hosting-instalador/releases/tag/v0.1.2.1>
+Release de referencia: <https://github.com/m4570r2/huellero-yz-hosting-instalador/releases/tag/v0.1.3>
 
 Si la Release está publicada, descargar `setup.php` desde sus archivos adjuntos o ejecutar en PowerShell:
 
 ```powershell
-Invoke-WebRequest -UseBasicParsing 'https://github.com/m4570r2/huellero-yz-hosting-instalador/releases/download/v0.1.2.1/setup.php' -OutFile "$env:USERPROFILE\Downloads\setup.php"
+Invoke-WebRequest -UseBasicParsing 'https://github.com/m4570r2/huellero-yz-hosting-instalador/releases/download/v0.1.3/setup.php' -OutFile "$env:USERPROFILE\Downloads\setup.php"
 ```
 
 Descargar `SHA256.txt` de la misma Release y comparar su valor con el obtenido mediante (recomendado):
@@ -212,7 +217,7 @@ Descargar `SHA256.txt` de la misma Release y comparar su valor con el obtenido m
 Get-FileHash "$env:USERPROFILE\Downloads\setup.php" -Algorithm SHA256
 ```
 
-Si la Release pública todavía no se ha publicado, obtener `setup.php` del ZIP original 0.1.2.1 o de la rama `main` únicamente después de verificar que contiene esa misma versión. No asumir que `latest` apunta a una versión preliminar. El hash comprueba integridad; no constituye una firma digital independiente.
+Si la Release pública todavía no se ha publicado, obtener `setup.php` del ZIP original 0.1.3 o de la rama `main` únicamente después de verificar que contiene esa misma versión. No asumir que `latest` apunta a una versión preliminar. El hash comprueba integridad; no constituye una firma digital independiente.
 
 Desde **Administrador de archivos → Cargar**, subir `setup.php` a:
 
@@ -256,11 +261,11 @@ No usar el usuario de producción ni la base `cca48728_huellero`.
 
 ## 7. Preparar la descarga autorizada desde GitHub
 
-Setup 0.1.2.1 utiliza versiones y hashes fijados. Para esta versión se requieren las siguientes Releases privadas publicadas (pueden ser preliminares, pero no borradores):
+Setup 0.1.3 utiliza versiones y hashes fijados. Para esta versión se requieren las siguientes Releases privadas publicadas (pueden ser preliminares, pero no borradores):
 
 | Repositorio | Tag | Archivo de distribución |
 |---|---|---|
-| [huellero-yz-hosting](https://github.com/m4570r2/huellero-yz-hosting/releases) | `v2026.12.14` | `Huellero_YZ_Hosting.zip` |
+| [huellero-yz-hosting](https://github.com/m4570r2/huellero-yz-hosting/releases) | `v2026.12.15-r28` | `Huellero_YZ_Hosting.zip` |
 | [huellero-yz-database](https://github.com/m4570r2/huellero-yz-database/releases) | `v2026.12.14` | `Huellero_YZ_Database.zip` |
 
 En GitHub, ir a **Releases → Draft a new release** (o editar la existente), seleccionar el tag exacto, adjuntar el ZIP original y publicar con **Publish release**. Una pre-release publicada es válida; un borrador no es suficiente. No adjuntar el instalador público en las Releases privadas. Si aparece `release assets name has already been taken`, revisar los adjuntos duplicados antes de volver a cargar el ZIP.
@@ -374,7 +379,7 @@ La marca `.setup-installed` bloquea futuras ejecuciones y, al completar el cierr
 
 Repositorio: `m4570r2/huellero-yz-hosting-instalador`. Para actualizar exclusivamente la documentación, abrir `README.md` en GitHub, pulsar el lápiz, sustituir todo el contenido por este documento y confirmar **Commit changes**. No es necesario cambiar `setup.php` ni crear una Release solo por editar el README.
 
-Para publicar el instalador 0.1.2.1, si aún no está publicado, utilizar el perfil `huelleroyz_hosting_instalador` de GitHub Manager, sin workflow. En su carpeta `ENTRADA`, preparar únicamente `setup.php` original 0.1.2.1 y este `README.md`; confirmar `PUBLICO` y `SUBIR`. La Release pública opcional debe usar `v0.1.2.1` y adjuntar `setup.php` y su `SHA256.txt` originales. Mantenerla como preliminar. Los dos repositorios privados conservan `v2026.12.14` y sus paquetes originales. No subir claves, bases SQL privadas, respaldos ni credenciales a este repositorio.
+Para publicar el instalador 0.1.3, si aún no está publicado, utilizar el perfil `huelleroyz_hosting_instalador` de GitHub Manager, sin workflow. En su carpeta `ENTRADA`, preparar `setup.php` 0.1.3, `update.php` 0.1.0 y este `README.md`; confirmar `PUBLICO` y `SUBIR`. La Release pública opcional debe usar `v0.1.3` y adjuntar `setup.php` y su `SHA256.txt` originales. Mantenerla como preliminar. Conservar ambas Releases originales `v2026.12.14`. En la Release Hosting `v2026.12.15-r28`, adjuntar también el paquete completo `Huellero_YZ_Hosting.zip` y `SHA256_HOSTING_R28_INSTALACION.txt`, sin retirar el parche universal. Database no cambia. No subir claves, bases SQL privadas, respaldos ni credenciales a este repositorio.
 
 ## 14. Lista de comprobación
 
@@ -382,7 +387,7 @@ Para publicar el instalador 0.1.2.1, si aún no está publicado, utilizar el per
 - [ ] DocumentRoot termina en `/public` y coincide con el nombre DNS.
 - [ ] Carpeta privada creada fuera de todas las raíces web, permisos 0700.
 - [ ] `.setup-key` privada, de 64 caracteres hexadecimales, permisos 0600.
-- [ ] `setup.php` 0.1.2.1 en la carpeta pública correcta.
+- [ ] `setup.php` 0.1.3 en la carpeta pública correcta.
 - [ ] Base MySQL vacía y usuario exclusivo autorizado.
 - [ ] Ambas Releases privadas publicadas con sus ZIP originales.
 - [ ] Token temporal de lectura autorizado para ambos repositorios.
@@ -391,4 +396,43 @@ Para publicar el instalador 0.1.2.1, si aún no está publicado, utilizar el per
 
 ---
 
-**Nota de versión:** esta guía documenta el flujo acordado para Setup 0.1.2.1. Esta versión apunta a las Releases privadas originales `v2026.12.14`; no incorpora automáticamente la actualización de identidad institucional R28. No se ha verificado en esta entrega la disponibilidad de las Releases ni una instalación integral nueva en el servidor. La documentación anterior registraba pruebas locales de sintaxis, hashes y eventos concurrentes simulados, no una certificación integral de la instalación. Esta edición actualiza únicamente la documentación, no el código PHP. No declara el sistema listo para producción ni incluye importación de datos reales, validación legal o migraciones futuras.
+**Nota de versión:** Setup 0.1.3 incorpora Hosting R28 y conserva Database v2026.12.14. Inicializa el nombre institucional con la razón social indicada, sin migración SQL; el color inicial sigue siendo burdeo y se configura desde ROOT en `index.php?identidad=1`. No modifica los menús. Se mantienen las protecciones y el visor de progreso. Pendiente prueba integral en cPanel con las Releases publicadas. No instalar sobre producción.
+
+
+---
+
+# Actualización web de Hosting — Update 0.1.0
+
+Versión preliminar para aplicar el parche R28 a instalaciones existentes creadas mediante Setup, sin reinstalar MySQL. **No está limitada al dominio DEV.** El modo piloto web no admite instalaciones tradicionales dentro de public_html; para ellas se conserva el actualizador CLI universal R28. Una instalación independiente creada mediante Setup, fuera de todas las raíces web, también se puede reconocer; en ese modo es obligatorio suspender el tráfico externamente, porque sus scripts directos no consultan el marcador de mantenimiento.
+
+## A. Publicar el paquete privado
+
+En `m4570r2/huellero-yz-hosting`, publicar o revisar la Release `v2026.12.15-r28` (no borrador). Adjuntar el ZIP original `Huellero_YZ_Hosting_R28_ACTUALIZACION_UNIVERSAL.zip` y `SHA256_HOSTING_R28_UNIVERSAL.txt`. El actualizador fija el hash del ZIP en su código. No sustituirlo por el ZIP completo ni recomprimirlo. Los dos ZIP son adjuntos distintos de la misma Release. Conservar `v2026.12.14` para los instaladores antiguos. Setup 0.1.3 usa el paquete completo R28 de la misma Release, no el parche.
+
+## B. Publicar el acceso web
+
+Perfil GitHub Manager: `huelleroyz_hosting_instalador`, repositorio `m4570r2/huellero-yz-hosting-instalador`, público, sin workflow. El paquete de código público contiene Setup 0.1.3, `update.php` 0.1.0 sin cambios y este README. Revisar el contenido de ENTRADA y subir el código. Opcionalmente publicar `update-v0.1.0` como prerelease y adjuntar `update.php` y su `SHA256.txt`. Nunca publicar el parche privado ni credenciales en ese repositorio.
+
+## C. Ejecutar en cPanel
+
+1. Exportar la base y respaldar los archivos de la instalación que se actualizará. Programar una ventana de mantenimiento y detener operaciones activas.
+2. Subir únicamente `update.php` al DocumentRoot existente, junto a `index.php`. Para el ejemplo DEV: `/home2/cca48728/public_html/dev.huellero.carnesdiaz.cl/public/update.php`. No subirlo a `/public/setup/`. No modificar DocumentRoot, `.setup-installed`, `.setup-key` ni la base.
+3. Iniciar sesión como ROOT en el dashboard de ese dominio y abrir `https://dev.huellero.carnesdiaz.cl/update.php` (sustituir el dominio según corresponda). Usar HTTPS con certificado válido.
+4. Confirmar contraseña ROOT e introducir un token GitHub temporal de solo lectura (`Contents: Read-only`) para el repositorio privado Hosting. No es la clave local de Setup. No usar un token compartido ni guardarlo en el servidor.
+5. Pulsar **Verificar sin aplicar**. Se descarga y prepara el parche en `.yz-updates` privado, sin cambiar archivos operativos. Debe indicar compatibilidad.
+6. Volver a introducir las credenciales, confirmar respaldo y mantenimiento, escribir `ACTUALIZAR` y pulsar **Actualizar hosting**. Se repiten las verificaciones, se respaldan los destinos afectados, se aplican los cambios y se comprueban los hashes finales. El indicador de actividad no es un porcentaje ni un visor en vivo.
+7. Al finalizar, comprobar el dashboard, identidad institucional (`index.php?identidad=1`), API, marcaciones, usuarios y recursos gráficos. Retirar `update.php` del DocumentRoot y revocar el token.
+
+## D. Protección y recuperación
+
+- ROOT autenticado y activo, confirmación de contraseña, CSRF, HTTPS. El token no se almacena ni se envía al CDN.
+- El parche es específico para R28 y exige archivos originales compatibles; no ejecuta SQL ni toca `config/database.php`, datos o fotografías. No hace una copia completa de MySQL: exportarla antes.
+- En instalaciones separadas, se usa `.setup-in-progress` como marcador de mantenimiento para que los puentes existentes rechacen nuevas peticiones PHP; no cancela peticiones ya iniciadas. No se garantiza una actualización sin interrupción.
+- La descarga, respaldo y registro `estado.json` quedan bajo `<raíz privada>/.yz-updates/r28_.../`. Mantener esta ruta fuera de toda raíz web. Si un error controlado ocurre durante las copias, se intenta revertir los cambios del intento. Una interrupción abrupta puede dejar el marcador y una actualización parcial; no borrarlo ni reintentar automáticamente. Revisar `respaldo/plan.json`, `respaldo/estado.json` y hashes con soporte técnico.
+- Si el archivo no es compatible o hay personalizaciones, se detiene sin reemplazarlas. No desactivar la verificación.
+
+## E. Alcance actual y futuras versiones
+
+Prueba local del núcleo en una estructura separada: 65 destinos, segunda ejecución sin cambios, rechazo de archivo personalizado y conservación de configuración MySQL. Sintaxis PHP comprobada. Pendiente prueba del login ROOT, descarga GitHub con credenciales reales y ejecución HTTP en cPanel; el entorno local no dispone de PDO MySQL, cURL ni ZipArchive.
+
+El piloto no consulta `latest` ni ejecuta futuras Releases sin revisión. Para cada nuevo parche se requiere actualizar el catálogo/hash permitido del actualizador. La evolución recomendada es un catálogo de actualizaciones firmado, verificado con una clave pública dedicada, con versión de origen/destino, dependencias y migraciones revisadas. No se ha implementado ese catálogo en esta versión.
