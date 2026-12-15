@@ -1,6 +1,6 @@
 <?php
 declare(strict_types=1);
-// Huellero YZ Setup 0.1.0 — instalacion NUEVA de prueba, nunca actualizacion.
+// Huellero YZ Setup 0.1.1 — instalacion NUEVA de prueba, nunca actualizacion.
 // Par de Releases fijado a los paquetes revisados el 14-12-2026.
 const YZ_TAG = 'v2026.12.14';
 const YZ_PACKAGES = [
@@ -12,18 +12,71 @@ function yz_fail(string $m): never { throw new YzSetupError($m); }
 function yz_h($s): string { return htmlspecialchars((string)$s, ENT_QUOTES|ENT_SUBSTITUTE, 'UTF-8'); }
 function yz_post(string $name): string { $v=$_POST[$name]??''; if(!is_string($v)) yz_fail('Campo no valido.'); return $v; }
 function yz_items(string $dir): array { $a=scandir($dir); if($a===false) yz_fail('No se pudo leer directorio.'); return array_values(array_diff($a,['.','..'])); }
+// En cPanel restringido el codigo original completo vive fuera de public_html.
+// Los accesos web PHP son puentes a los scripts originales, no enlaces simbolicos.
+function yz_layout(string $pub): array {
+    if(basename($pub)!=='public'||realpath($_SERVER['DOCUMENT_ROOT']??'')!==$pub)yz_fail('Configure DocumentRoot en la carpeta public exclusiva del subdominio.');
+    $parent=dirname($pub);$web=null;
+    for($dir=$parent;$dir!==dirname($dir);$dir=dirname($dir)){
+        if(basename($dir)==='public_html'){$web=$dir;break;}
+    }
+    if($web===null)return ['root'=>$parent,'shared'=>false,'host'=>''];
+    $host=basename($parent);
+    if(dirname($parent)!==$web||strlen($host)>253||!preg_match('/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/D',$host))yz_fail('cPanel: utilice public_html/NOMBRE.DEL.SUBDOMINIO/public, sin niveles adicionales.');
+    if(strtolower((string)($_SERVER['HTTP_HOST']??''))!==$host)yz_fail('Abra el instalador mediante el subdominio HTTPS correspondiente.');
+    $base=dirname($web).'/huellero_yz_private';$root=$base.'/'.$host;
+    // No aceptar alias o enlaces en las rutas privadas, ni permisos para otros usuarios.
+    foreach([$base,$root] as $d){
+        if(is_link($d)||!is_dir($d)||realpath($d)!==$d)yz_fail('Falta la carpeta privada huellero_yz_private/NOMBRE.DEL.SUBDOMINIO fuera de public_html.');
+        if((fileperms($d)&0077)!==0)yz_fail('Las carpetas privadas deben tener permisos 0700.');
+    }
+    foreach(yz_items($parent) as $n)if($n!=='public'&&!($n==='.well-known'&&is_dir($parent.'/'.$n)&&!is_link($parent.'/'.$n)))yz_fail('Retire archivos anteriores del padre de public (incluida cualquier clave antigua). No coloque secretos dentro de public_html.');
+    return ['root'=>$root,'shared'=>true,'host'=>$host];
+}
 function yz_rootcheck(string $root,string $pub): void {
-    if(basename($pub)!=='public' || realpath($_SERVER['DOCUMENT_ROOT']??'')!==$pub || dirname($pub)!==$root) yz_fail('Configure DocumentRoot en el directorio public de una aplicacion independiente.');
-    foreach(yz_items($root) as $n) if(!in_array($n,['public','.setup-key'],true)) yz_fail('El directorio de aplicacion no esta vacio o hay una instalacion anterior.');
-    foreach(yz_items($pub) as $n) if($n!=='setup.php' && $n!=='.well-known') yz_fail('La raiz web debe estar vacia salvo setup.php y .well-known.');
-    if(is_link($root.'/.setup-key') || !is_file($root.'/.setup-key')) yz_fail('Falta el archivo privado .setup-key fuera de public.');
-    if(!is_writable($root)||!is_writable($pub)) yz_fail('Directorios sin permisos de escritura.');
+    $layout=yz_layout($pub);if($layout['root']!==$root)yz_fail('Ruta privada inconsistente.');
+    $allowed=$layout['shared']?['.setup-key']:['public','.setup-key'];
+    foreach(yz_items($root) as $n)if(!in_array($n,$allowed,true))yz_fail('El directorio privado no esta vacio o hay una instalacion anterior.');
+    foreach(yz_items($pub) as $n)if($n!=='setup.php'&&!($n==='.well-known'&&is_dir($pub.'/'.$n)&&!is_link($pub.'/'.$n)))yz_fail('La raiz web debe estar vacia salvo setup.php y .well-known.');
+    $keyfile=$root.'/.setup-key';
+    if(is_link($keyfile)||!is_file($keyfile))yz_fail('Falta el archivo privado .setup-key fuera de public_html (modo cPanel) o de public (modo independiente).');
+    if($layout['shared']&&(fileperms($keyfile)&0077)!==0)yz_fail('La clave privada debe tener permisos 0600.');
+    if(!is_writable($root)||!is_writable($pub))yz_fail('Directorios sin permisos de escritura.');
+}
+function yz_bridge(string $root,string $pub,string $host,string $rel): string {
+    // Conserva __DIR__, includes relativos y arbol original de la aplicacion.
+    $target=$root.'/public/'.$rel;$marker=$root.'/.setup-installed';
+    return "<?php\n// Huellero YZ Setup 0.1.1: acceso web al codigo privado.\n"
+        .'if (strtolower((string)($_SERVER[\'HTTP_HOST\'] ?? \'\')) !== '.var_export($host,true)
+        .' || realpath($_SERVER[\'DOCUMENT_ROOT\'] ?? \'\') !== '.var_export($pub,true)
+        .' || empty($_SERVER[\'HTTPS\']) || strtolower((string)$_SERVER[\'HTTPS\']) === \'off\') { http_response_code(403); exit; }'."\n"
+        .'if (!is_file('.var_export($marker,true).') || is_file('.var_export($root.'/.setup-in-progress',true).')) { http_response_code(503); exit; }'."\n"
+        .'ini_set(\'display_errors\',\'0\'); ini_set(\'log_errors\',\'1\'); ini_set(\'error_log\','.var_export($root.'/.runtime-error.log',true).');'."\n"
+        .'if (!chdir('.var_export(dirname($target),true).')) { http_response_code(503); exit; }'."\n"
+        .'require '.var_export($target,true).';'."\n";
+}
+function yz_shared_stage(string $source,string $dest,string $root,string $pub,string $host,string $prefix=''): void {
+    if(!mkdir($dest,0700))yz_fail('No se pudo preparar la raiz web.');
+    foreach(yz_items($source) as $n){
+        $from=$source.'/'.$n;$to=$dest.'/'.$n;$rel=$prefix.$n;
+        if(is_link($from))yz_fail('Enlace no admitido en public.');
+        if(is_dir($from)){yz_shared_stage($from,$to,$root,$pub,$host,$rel.'/');continue;}
+        if(!is_file($from))yz_fail('Recurso web no valido.');
+        if(str_ends_with(strtolower($n),'.php')){
+            $code=yz_bridge($root,$pub,$host,$rel);
+            if(file_put_contents($to,$code,LOCK_EX)!==strlen($code))yz_fail('No se pudo preparar acceso PHP.');
+        }else{
+            // Solo formatos publicos presentes en la Release fijada; nunca configuraciones ni SQL.
+            if($n!=='.htaccess'&&!in_array(strtolower(pathinfo($n,PATHINFO_EXTENSION)),['css','js','ico','ps1','py'],true))yz_fail('Formato web no revisado en esta distribucion.');
+            if(!copy($from,$to))yz_fail('No se pudo preparar recurso web.');
+        }
+    }
 }
 function yz_request(string $url,string $accept,string $bearer=''): array {
     $u=parse_url($url); $host=strtolower($u['host']??'');
     if(($u['scheme']??'')!=='https'||isset($u['user'])||isset($u['pass'])||isset($u['port'])||!in_array($host,['api.github.com','release-assets.githubusercontent.com','objects.githubusercontent.com','github-releases.githubusercontent.com'],true)) yz_fail('Destino de descarga no permitido.');
     if($bearer!=='' && $host!=='api.github.com') yz_fail('No se permite enviar credenciales fuera de la API.');
-    $headers=['Accept: '.$accept,'User-Agent: HuelleroYZ-Setup/0.1','X-GitHub-Api-Version: 2022-11-28'];
+    $headers=['Accept: '.$accept,'User-Agent: HuelleroYZ-Setup/0.1.1','X-GitHub-Api-Version: 2022-11-28'];
     if($bearer!=='') $headers[]='Authorization: Bearer '.$bearer;
     $body=''; $location=''; $ch=curl_init($url);
     curl_setopt_array($ch,[CURLOPT_HTTPHEADER=>$headers,CURLOPT_FOLLOWLOCATION=>false,CURLOPT_CONNECTTIMEOUT=>15,CURLOPT_TIMEOUT=>90,CURLOPT_SSL_VERIFYPEER=>true,CURLOPT_SSL_VERIFYHOST=>2,CURLOPT_PROTOCOLS=>CURLPROTO_HTTPS,CURLOPT_HEADERFUNCTION=>function($ch,$line)use(&$location){if(stripos($line,'Location:')===0)$location=trim(substr($line,9));return strlen($line);},CURLOPT_WRITEFUNCTION=>function($ch,$chunk)use(&$body){if(strlen($body)+strlen($chunk)>32*1024*1024)return 0;$body.=$chunk;return strlen($chunk);}]);
@@ -93,7 +146,7 @@ function yz_verify_schema(PDO $p,array $manifest): void {
     foreach($sets as [$key,$query]){$a=$p->query($query)->fetchAll(PDO::FETCH_COLUMN);$b=$manifest[$key];sort($a);sort($b);if($a!==$b)yz_fail('Inventario MySQL distinto al manifiesto: '.$key);}
 }
 function yz_install(string $root,string $pub,string &$stage): void {
-    yz_rootcheck($root,$pub);
+    yz_rootcheck($root,$pub);$layout=yz_layout($pub);
     $key=trim((string)file_get_contents($root.'/.setup-key'));
     if(!preg_match('/^[a-f0-9]{64}$/i',$key)||!hash_equals($key,yz_post('install_key')))yz_fail('Autorizacion de instalacion invalida.');
     $bearer=yz_post('github_access');if(!preg_match('/^[A-Za-z0-9_]{20,512}$/',$bearer))yz_fail('Credencial GitHub no valida.');
@@ -116,6 +169,12 @@ function yz_install(string $root,string $pub,string &$stage): void {
     if(count($statements)!==3||count($statements[1])!==3)yz_fail('Orden de SQL no valido.');
     foreach(yz_items($h) as $n)if($n!=='public'&&file_exists($root.'/'.$n))yz_fail('Colision en destino.');
     foreach(yz_items($h.'/public') as $n)if(file_exists($pub.'/'.$n)||is_link($pub.'/'.$n))yz_fail('Colision en raiz web.');
+    $webSource=$h.'/public';
+    if($layout['shared']){
+        $stage='Preparacion de accesos web cPanel';$webSource=$work.'/web';
+        yz_shared_stage($h.'/public',$webSource,$root,$pub,$layout['host']);
+    }
+    yz_public_permissions($webSource);
     $stage='Conexion MySQL y comprobacion de base vacia';
     $options=[PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION,PDO::ATTR_EMULATE_PREPARES=>false,PDO::MYSQL_ATTR_MULTI_STATEMENTS=>false];
     $p=new PDO('mysql:host='.$host.';charset=utf8mb4',$user,$dbpass,$options);
@@ -134,10 +193,10 @@ function yz_install(string $root,string $pub,string &$stage): void {
         $stage='Configuracion privada';$cfg=['host'=>$host,'db'=>$dbname,'user'=>$user,'password'=>$dbpass,'setup_key'=>''];
         $content="<?php\nreturn ".var_export($cfg,true).";\n";if(file_put_contents($h.'/config/database.php',$content,LOCK_EX)!==strlen($content))yz_fail('No se pudo escribir configuracion.');chmod($h.'/config/database.php',0600);
         unset($pass,$dbpass,$cfg,$content,$_POST['db_pass'],$_POST['root_pass'],$_POST['root_repeat'],$_POST['install_key']);
-        $stage='Publicacion local del hosting';yz_public_permissions($h.'/public');
-        foreach(yz_items($h) as $n)if($n!=='public'&&!rename($h.'/'.$n,$root.'/'.$n))yz_fail('No se pudo mover componente privado.');
-        $names=yz_items($h.'/public');foreach($names as $n)if($n!=='index.php'&&!rename($h.'/public/'.$n,$pub.'/'.$n))yz_fail('No se pudo mover recurso web.');
-        if(!rename($h.'/public/index.php',$pub.'/index.php'))yz_fail('No se pudo activar dashboard.');
+        $stage='Publicacion local del hosting';
+        foreach(yz_items($h) as $n)if(($layout['shared']||$n!=='public')&&!rename($h.'/'.$n,$root.'/'.$n))yz_fail('No se pudo mover componente privado.');
+        $names=yz_items($webSource);foreach($names as $n)if($n!=='index.php'&&!rename($webSource.'/'.$n,$pub.'/'.$n))yz_fail('No se pudo mover recurso web.');
+        if(!rename($webSource.'/index.php',$pub.'/index.php'))yz_fail('No se pudo activar dashboard.');
         $stage='Cierre del instalador';
         if(file_put_contents($root.'/.setup-installed',YZ_TAG."\n".gmdate('c'),LOCK_EX)===false)yz_fail('No se pudo registrar finalizacion.');chmod($root.'/.setup-installed',0600);
         if(!unlink($root.'/.setup-key'))yz_fail('Retire manualmente la autorizacion privada.');
@@ -148,25 +207,24 @@ if(PHP_SAPI==='cli')return; // Permite pruebas locales del parser sin iniciar el
 ini_set('display_errors','0');ini_set('log_errors','1');umask(0077);
 header('Cache-Control: no-store, private');header('X-Content-Type-Options: nosniff');header('Referrer-Policy: no-referrer');header('X-Frame-Options: DENY');header("Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'");
 if(empty($_SERVER['HTTPS'])||strtolower((string)$_SERVER['HTTPS'])==='off'){http_response_code(403);exit('HTTPS obligatorio.');}
-$pub=realpath(__DIR__);$root=dirname($pub);$message='';$stage='Requisitos';$done=false;$ready=false;
-if(is_file($root.'/.setup-installed')){http_response_code(410);exit('Instalador bloqueado. Retire setup.php.');}
+$pub=realpath(__DIR__);$root='';$message='';$stage='Requisitos';$done=false;$ready=false;
 ini_set('session.use_strict_mode','1');session_name('YZSETUP');session_set_cookie_params(['secure'=>true,'httponly'=>true,'samesite'=>'Strict']);session_start();$_SESSION['csrf']=$_SESSION['csrf']??bin2hex(random_bytes(32));
 $checks=['PHP >= 8.1'=>version_compare(PHP_VERSION,'8.1.0','>='),'PDO MySQL'=>extension_loaded('pdo_mysql'),'cURL'=>extension_loaded('curl'),'ZIP'=>class_exists('ZipArchive'),'OpenSSL'=>extension_loaded('openssl')];
-try{yz_rootcheck($root,$pub);if(in_array(false,$checks,true))yz_fail('Faltan requisitos PHP.');$ready=true;
+try{$layout=yz_layout($pub);$root=$layout['root'];if(is_file($root.'/.setup-installed')){http_response_code(410);exit('Instalador bloqueado. Retire setup.php.');}yz_rootcheck($root,$pub);if(in_array(false,$checks,true))yz_fail('Faltan requisitos PHP.');$ready=true;
     if($_SERVER['REQUEST_METHOD']==='POST'){
         if(!hash_equals($_SESSION['csrf'],yz_post('csrf')))yz_fail('Sesion de instalacion vencida.');
         set_time_limit(240);yz_install($root,$pub,$stage);$done=true;$message='Instalacion inicial completada. Retire setup.php y revoque el acceso temporal a GitHub. Pruebe el dashboard antes de usarlo.';$_SESSION=[];session_destroy();
     }
 }catch(Throwable $e){$ready=false;$message=$e instanceof YzSetupError?$e->getMessage():'Fallo durante '.$stage.'. Consulte el registro privado del servidor.';
     // No registrar cuerpo POST, credenciales ni mensajes PDO/cURL que puedan contener datos.
-    if(is_file($root.'/.setup-in-progress'))@file_put_contents($root.'/.setup-status',gmdate('c').' | '.$stage.' | '.get_class($e)."\n",FILE_APPEND|LOCK_EX);
+    if($root!==''&&is_file($root.'/.setup-in-progress'))@file_put_contents($root.'/.setup-status',gmdate('c').' | '.$stage.' | '.get_class($e)."\n",FILE_APPEND|LOCK_EX);
     http_response_code(400);
 }
 ?><!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Huellero YZ | Setup</title><style>
 *{box-sizing:border-box}body{margin:0;background:#f3f5f8;color:#253246;font:15px system-ui,sans-serif}header{background:#761728;color:white;padding:28px max(24px,calc((100% - 850px)/2))}header h1{margin:0 0 6px;font-size:27px}header p{margin:0;color:#f2d9df}main{max-width:850px;margin:26px auto;padding:0 18px 40px}section{background:white;border:1px solid #e0e4eb;border-radius:12px;padding:23px;margin:14px 0}h2{font-size:18px;margin:0 0 14px;color:#761728}label{display:block;margin:10px 0 4px;font-weight:600}input:not([type=checkbox]){width:100%;padding:10px;border:1px solid #cbd1db;border-radius:6px;font:inherit}input[type=checkbox]{margin-right:7px}button,.link{display:inline-block;border:0;background:#761728;color:white;border-radius:7px;padding:13px 20px;font:600 15px system-ui;text-decoration:none;cursor:pointer}small,p{line-height:1.5}.grid{display:grid;grid-template-columns:1fr 1fr;gap:0 16px}.status{border-left:4px solid #761728;background:#fff4f4;padding:14px}.ok{color:#196c3b}.bad{color:#a11927}.note{color:#637084;font-size:13px}@media(max-width:600px){.grid{grid-template-columns:1fr}}
-</style></head><body><header><h1>Huellero YZ · Setup</h1><p>0.1.0 preliminar · Instalación nueva de pruebas · <?=yz_h(YZ_TAG)?></p></header><main>
+</style></head><body><header><h1>Huellero YZ · Setup</h1><p>0.1.1 preliminar · Instalación nueva de pruebas · <?=yz_h(YZ_TAG)?></p></header><main>
 <?php if($message!==''):?><p class="status" role="alert"><?=yz_h($message)?></p><?php endif;?>
-<section><h2>01 · Requisitos del servidor</h2><?php foreach($checks as $n=>$ok):?><p><?=yz_h($n)?> — <strong class="<?=$ok?'ok':'bad'?>"><?=$ok?'OK':'FALTA'?></strong></p><?php endforeach;?><p class="note">DocumentRoot en public/ de una carpeta exclusiva. No instalar sobre producción. Las configuraciones institucionales históricas aún requieren revisión.</p></section>
+<section><h2>01 · Requisitos del servidor</h2><?php foreach($checks as $n=>$ok):?><p><?=yz_h($n)?> — <strong class="<?=$ok?'ok':'bad'?>"><?=$ok?'OK':'FALTA'?></strong></p><?php endforeach;?><p class="note">DocumentRoot en public/ de una carpeta exclusiva. En cPanel restringido, código y configuración en huellero_yz_private fuera de public_html. No instalar sobre producción. Las configuraciones institucionales históricas aún requieren revisión.</p></section>
 <?php if($done):?><section><h2>Instalación inicial terminada</h2><p>Se verificaron 95 tablas, 2 vistas y 3 disparadores. Revise el acceso ROOT y los módulos antes de usar datos reales.</p><a class="link" href="index.php">Abrir dashboard</a></section><?php elseif($ready):?>
 <form method="post" autocomplete="off"><input type="hidden" name="csrf" value="<?=yz_h($_SESSION['csrf'])?>">
 <section><h2>02 · Descarga autorizada</h2><p>Hosting y Database privados · versiones y SHA256 fijados. No se consulta latest automáticamente.</p><label for="install_key">Clave local de instalación</label><input id="install_key" name="install_key" type="password" required><label for="github_access">Token temporal GitHub (Contents: read)</label><input id="github_access" name="github_access" type="password" required><p class="note">No se conserva el token en archivos, sesiones ni configuración. Revóquelo al finalizar.</p></section>
