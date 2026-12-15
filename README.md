@@ -114,25 +114,59 @@ La clave debe ser aleatoria, de 64 caracteres hexadecimales. No es el token de G
 
 Elegir uno de los siguientes métodos (no es necesario ejecutar ambos).
 
-### Método A — PowerShell en Windows
+### Método A — PowerShell en Windows (recomendado si se usa el Administrador de archivos)
 
-Ejecutar este comando completo en el computador local:
+#### Paso A1. Abrir PowerShell y generar la clave
+
+En Windows, abrir PowerShell desde el menú Inicio. No se necesitan permisos de administrador, GitHub CLI, ADB ni una carpeta de trabajo específica. Si la consola muestra `PS C:\scripts\adb\platform-tools>`, se puede ejecutar el comando allí mismo; esa parte es el indicador de la consola, no forma parte del comando.
+
+Copiar y ejecutar **esta línea completa**:
 
 ```powershell
-$b=New-Object byte[] 32; $rng=[System.Security.Cryptography.RandomNumberGenerator]::Create(); $rng.GetBytes($b); $rng.Dispose(); $key=[BitConverter]::ToString($b).Replace('-','').ToLower(); $key | Set-Clipboard; Write-Host $key
+$b=New-Object byte[] 32; $rng=[System.Security.Cryptography.RandomNumberGenerator]::Create(); $rng.GetBytes($b); $rng.Dispose(); $key=[BitConverter]::ToString($b).Replace("-","").ToLower(); $key | Set-Clipboard; Write-Host $key
 ```
 
-El comando genera la clave, la copia al portapapeles y la muestra en la consola.
+¿Qué hace cada parte?
 
-En cPanel:
+| Fragmento | Función |
+|---|---|
+| `$b=New-Object byte[] 32` | Reserva 32 bytes para generar la clave. |
+| `$rng=[System.Security.Cryptography.RandomNumberGenerator]::Create()` | Crea un generador criptográfico de números aleatorios. |
+| `$rng.GetBytes($b)` | Rellena los 32 bytes con datos aleatorios. |
+| `$rng.Dispose()` | Libera los recursos del generador. |
+| `$key=[BitConverter]::ToString($b).Replace("-","").ToLower()` | Convierte los bytes en 64 caracteres hexadecimales en minúsculas, sin guiones. |
+| `$key \| Set-Clipboard` | Copia la clave al portapapeles de Windows. |
+| `Write-Host $key` | Muestra la misma clave en la consola. |
 
-1. Abrir `/home2/cca48728/huellero_yz_private/dev.huellero.carnesdiaz.cl/`.
-2. En **Configuración**, habilitar **Mostrar archivos ocultos (dotfiles)**.
-3. Presionar **+ Archivo** y crear `.setup-key` (sin extensión `.txt`).
-4. Editar el archivo y pegar únicamente la clave generada. No incluir comillas, espacios ni otros textos.
-5. Guardar y establecer permisos `0600`.
+La salida será una sola cadena de 64 caracteres, formada por números del 0 al 9 y letras de la a a la f. No se incluye una clave real de ejemplo en este documento.
 
-Si ya existe una clave, no reemplazarla salvo que se trate de una instalación nueva y se haya comprobado que no hay otra instalación en curso.
+**Este comando no crea ningún archivo ni lo sube al servidor.** Solo genera la clave en el computador, la copia y la muestra. Cada ejecución genera una clave distinta. Ejecutarlo una sola vez para este intento y utilizar el mismo valor en los pasos A2 y A3.
+
+#### Paso A2. Crear y guardar `.setup-key` en cPanel
+
+1. Entrar en **cPanel → Administrador de archivos**.
+2. Abrir `/home2/cca48728/huellero_yz_private/dev.huellero.carnesdiaz.cl/`, fuera de `public_html`.
+3. En **Configuración**, habilitar **Mostrar archivos ocultos (dotfiles)**.
+4. Presionar **+ Archivo**, escribir exactamente `.setup-key` y crearlo en la carpeta privada. No añadir `.txt` al nombre.
+5. Seleccionar el archivo y presionar **Editar**. Pegar con `Ctrl + V` la clave generada en PowerShell. Si el portapapeles cambió, copiar nuevamente el valor que mostró la consola (o ejecutar `$key | Set-Clipboard` en la misma sesión de PowerShell, si la variable sigue disponible).
+6. Guardar los cambios. El contenido debe ser solo la cadena hexadecimal de 64 caracteres, sin el indicador `PS ...>`, el comando, comillas, etiquetas, espacios ni texto adicional.
+7. Seleccionar el archivo, presionar **Permisos** y establecer `0600`: lectura y escritura para el propietario, ningún permiso para grupo u otros. Mantener los directorios privados en `0700`.
+
+Ruta absoluta del archivo que debe quedar creado:
+
+```text
+/home2/cca48728/huellero_yz_private/dev.huellero.carnesdiaz.cl/.setup-key
+```
+
+No crear este archivo en Descargas, en el repositorio GitHub ni junto a `setup.php` en la carpeta pública. No compartir su contenido ni incluirlo en capturas.
+
+#### Paso A3. Usar la misma clave en el asistente
+
+Abrir <https://dev.huellero.carnesdiaz.cl/setup.php> con un certificado HTTPS válido. En **02 · Descarga autorizada**, pegar en **Clave local de instalación** exactamente el mismo valor guardado en `.setup-key`. El campo **Token temporal GitHub (Contents: read)** es diferente: allí va el token temporal generado en GitHub, nunca la clave local.
+
+Si se ejecuta otra vez el comando de PowerShell, la nueva clave no coincidirá con el archivo anterior. Para una instalación nueva, sin un proceso activo ni una instalación parcial, actualizar el archivo y el campo del asistente con el mismo valor nuevo. Si ya hay una instalación en curso, no cambiar la clave. Si una clave se ha expuesto en un chat, captura o repositorio, generar otra antes de comenzar un nuevo intento autorizado.
+
+Si el instalador muestra `Autorizacion de instalacion invalida`, comprobar primero los pasos A2 y A3; no es necesario recrear la base de datos ni publicar nuevas Releases por ese mensaje. El instalador compara la clave del formulario con el contenido privado del archivo.
 
 ### Método B — Terminal de cPanel
 
