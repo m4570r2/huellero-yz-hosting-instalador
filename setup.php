@@ -1,12 +1,6 @@
 <?php
 declare(strict_types=1);
-// Huellero YZ Setup 0.1.3 — instalacion NUEVA de prueba, nunca actualizacion.
-// Distribucion R28: versiones independientes de Hosting y Database.
-const YZ_TAG = 'v2026.12.15-r28';
-const YZ_PACKAGES = [
-    'hosting' => ['tag'=>YZ_TAG,'repo'=>'m4570r2/huellero-yz-hosting','asset'=>'Huellero_YZ_Hosting.zip','sha'=>'f65e7cbddf2bea529b222646ca3a61880d5ee14a9d1b1d46b335af7bd86f7000'],
-    'database' => ['tag'=>'v2026.12.14','repo'=>'m4570r2/huellero-yz-database','asset'=>'Huellero_YZ_Database.zip','sha'=>'be9a5d84841be0437727f530648e170e1cf5f573da00d46ec7afca9b50af02f3'],
-];
+// Setup universal 1.0.0 — instalación nueva desde la Release estable.
 final class YzSetupError extends RuntimeException {}
 function yz_fail(string $m): never { throw new YzSetupError($m); }
 function yz_h($s): string { return htmlspecialchars((string)$s, ENT_QUOTES|ENT_SUBSTITUTE, 'UTF-8'); }
@@ -50,7 +44,7 @@ function yz_rootcheck(string $root,string $pub): void {
     $layout=yz_layout($pub);if($layout['root']!==$root)yz_fail('Ruta privada inconsistente.');
     $allowed=$layout['shared']?['.setup-key']:['public','.setup-key'];
     foreach(yz_items($root) as $n)if(!in_array($n,$allowed,true))yz_fail('El directorio privado no esta vacio o hay una instalacion anterior.');
-    foreach(yz_items($pub) as $n)if($n!=='setup.php'&&!yz_web_metadata($pub,$n,$layout['shared']))yz_fail('La raiz web debe estar vacia salvo setup.php y metadatos web permitidos.');
+    foreach(yz_items($pub) as $n)if(!in_array($n,['setup.php','update.php'],true)&&!yz_web_metadata($pub,$n,$layout['shared']))yz_fail('La raiz web debe estar vacia salvo setup.php, update.php y metadatos web permitidos.');
     $keyfile=$root.'/.setup-key';
     if(is_link($keyfile)||!is_file($keyfile))yz_fail('Falta el archivo privado .setup-key fuera de public_html (modo cPanel) o de public (modo independiente).');
     if($layout['shared']&&(fileperms($keyfile)&0077)!==0)yz_fail('La clave privada debe tener permisos 0600.');
@@ -72,7 +66,7 @@ function yz_shared_stage(string $source,string $dest,string $root,string $pub,st
     if(!mkdir($dest,0700))yz_fail('No se pudo preparar la raiz web.');
     foreach(yz_items($source) as $n){
         $from=$source.'/'.$n;$to=$dest.'/'.$n;$rel=$prefix.$n;
-        if(is_link($from))yz_fail('Enlace no admitido en public.');
+        if(is_link($from)||in_array(strtolower($rel),['setup.php','update.php'],true))yz_fail('Recurso web o instalador reservado no permitido.');
         if(is_dir($from)){yz_shared_stage($from,$to,$root,$pub,$host,$rel.'/');continue;}
         if(!is_file($from))yz_fail('Recurso web no valido.');
         if(str_ends_with(strtolower($n),'.php')){
@@ -80,7 +74,7 @@ function yz_shared_stage(string $source,string $dest,string $root,string $pub,st
             if(file_put_contents($to,$code,LOCK_EX)!==strlen($code))yz_fail('No se pudo preparar acceso PHP.');
         }else{
             // Solo formatos publicos presentes en la Release fijada; nunca configuraciones ni SQL.
-            if($n!=='.htaccess'&&!in_array(strtolower(pathinfo($n,PATHINFO_EXTENSION)),['css','js','ico','ps1','py'],true))yz_fail('Formato web no revisado en esta distribucion.');
+            if($n!=='.htaccess'&&!in_array(strtolower(pathinfo($n,PATHINFO_EXTENSION)),['css','js','ico','ps1','py','png','jpg','jpeg','gif','webp','svg','woff','woff2','ttf'],true))yz_fail('Formato web no revisado en esta distribucion.');
             if(!copy($from,$to))yz_fail('No se pudo preparar recurso web.');
         }
     }
@@ -89,7 +83,7 @@ function yz_request(string $url,string $accept,string $bearer=''): array {
     $u=parse_url($url); $host=strtolower($u['host']??'');
     if(($u['scheme']??'')!=='https'||isset($u['user'])||isset($u['pass'])||isset($u['port'])||!in_array($host,['api.github.com','release-assets.githubusercontent.com','objects.githubusercontent.com','github-releases.githubusercontent.com'],true)) yz_fail('Destino de descarga no permitido.');
     if($bearer!=='' && $host!=='api.github.com') yz_fail('No se permite enviar credenciales fuera de la API.');
-    $headers=['Accept: '.$accept,'User-Agent: HuelleroYZ-Setup/0.1.3','X-GitHub-Api-Version: 2022-11-28'];
+    $headers=['Accept: '.$accept,'User-Agent: HuelleroYZ-Setup/1.0.0','X-GitHub-Api-Version: 2022-11-28'];
     if($bearer!=='') $headers[]='Authorization: Bearer '.$bearer;
     $body=''; $location=''; $ch=curl_init($url);
     curl_setopt_array($ch,[CURLOPT_HTTPHEADER=>$headers,CURLOPT_FOLLOWLOCATION=>false,CURLOPT_CONNECTTIMEOUT=>15,CURLOPT_TIMEOUT=>90,CURLOPT_SSL_VERIFYPEER=>true,CURLOPT_SSL_VERIFYHOST=>2,CURLOPT_PROTOCOLS=>CURLPROTO_HTTPS,CURLOPT_HEADERFUNCTION=>function($ch,$line)use(&$location){if(stripos($line,'Location:')===0)$location=trim(substr($line,9));return strlen($line);},CURLOPT_WRITEFUNCTION=>function($ch,$chunk)use(&$body){if(strlen($body)+strlen($chunk)>32*1024*1024)return 0;$body.=$chunk;return strlen($chunk);}]);
@@ -102,25 +96,76 @@ function yz_json(string $url,string $bearer): array {
     if($status!==200) yz_fail('GitHub API HTTP '.$status.'. Revise Release, repositorio y permiso Contents: read.');
     $data=json_decode($body,true,512,JSON_THROW_ON_ERROR); if(!is_array($data))yz_fail('Respuesta GitHub no valida.');return $data;
 }
-function yz_fetch(array $spec,string $bearer,int $start=0,string $label='Paquete'): string {
-    $base='https://api.github.com/repos/'.$spec['repo'];
-    $repo=yz_json($base,$bearer); if(($repo['private']??false)!==true)yz_fail('El repositorio esperado no es privado.');
-    yz_event('Descargas',$start+2,$label.': repositorio accesible. Consultando Release '.$spec['tag'].'.');
-    $release=yz_json($base.'/releases/tags/'.rawurlencode($spec['tag']),$bearer);
-    if(($release['tag_name']??'')!==$spec['tag']||($release['draft']??true)!==false)yz_fail('Release no publicada o incompatible.');
-    $matches=array_values(array_filter($release['assets']??[],fn($a)=>($a['name']??'')===$spec['asset']));
-    if(count($matches)!==1||!is_int($matches[0]['id']??null)||($matches[0]['size']??0)>32*1024*1024)yz_fail('Falta el archivo de Release exacto o excede el limite.');
-    yz_event('Descargas',$start+4,$label.': Release localizada. Descargando '.$spec['asset'].'.');
-    [$status,$body,$location]=yz_request($base.'/releases/assets/'.$matches[0]['id'],'application/octet-stream',$bearer);
-    for($i=0;$i<3&&in_array($status,[301,302,303,307,308],true);$i++) {
-        // El token nunca se reenvia al CDN; el enlace temporal ya esta autorizado.
-        $host=strtolower(parse_url($location,PHP_URL_HOST)??'');
-        if($host==='api.github.com')yz_fail('Redireccion inesperada de la API.');
-        [$status,$body,$location]=yz_request($location,'application/octet-stream');
+// Protocolo de distribución 1. Los repositorios son constantes; las versiones no.
+const YZ_HOSTING_REPO='m4570r2/huellero-yz-hosting';
+const YZ_DATABASE_REPO='m4570r2/huellero-yz-database';
+const YZ_CATALOG_NAME='release-manifest.json';
+function yz_sha($v): bool {return is_string($v)&&preg_match('/^[a-f0-9]{64}$/D',$v)===1;}
+function yz_tag($tag): bool {return is_string($tag)&&preg_match('/^v[0-9]{4}\.[0-9]{2}\.[0-9]{2}(?:-r[0-9]+(?:\.[0-9]+){0,3})?$/D',$tag)===1&&strlen($tag)<=45;}
+function yz_version(string $tag): string {
+    if(!yz_tag($tag))yz_fail('Tag de version no reconocido.');
+    return preg_match('/-r([0-9.]+)$/D',$tag,$m)?$m[1]:'0';
+}
+function yz_repo_release(string $repo,string $bearer,?string $tag=null): array {
+    if(!in_array($repo,[YZ_HOSTING_REPO,YZ_DATABASE_REPO],true)||($tag!==null&&!yz_tag($tag)))yz_fail('Repositorio o tag no permitido.');
+    $base='https://api.github.com/repos/'.$repo;
+    $r=yz_json($base,$bearer);
+    if(($r['private']??false)!==true||strtolower((string)($r['full_name']??''))!==$repo)yz_fail('Repositorio privado inesperado.');
+    $release=yz_json($base.'/releases/'.($tag===null?'latest':'tags/'.rawurlencode($tag)),$bearer);
+    if(!yz_tag($release['tag_name']??null)||($tag!==null&&$release['tag_name']!==$tag)||($release['draft']??true)!==false||($release['prerelease']??true)!==false)yz_fail('Release no estable, no publicada o incompatible.');
+    return $release;
+}
+function yz_asset(string $repo,array $release,string $name,string $bearer,?string $sha=null): string {
+    if(!preg_match('/^[A-Za-z0-9][A-Za-z0-9._-]{0,179}$/D',$name))yz_fail('Nombre de asset incorrecto.');
+    $matches=array_values(array_filter($release['assets']??[],fn($a)=>($a['name']??'')===$name));
+    $a=$matches[0]??[];
+    if(count($matches)!==1||!is_int($a['id']??null)||$a['id']<=0||!is_int($a['size']??null)||$a['size']<=0||$a['size']>32*1024*1024||($a['state']??'')!=='uploaded')yz_fail('Falta asset publicado o excede limite: '.$name);
+    $apiDigest=$a['digest']??null;
+    // El catálogo siempre se autentica mediante el digest de GitHub. Para un ZIP
+    // histórico sin digest, se exige el SHA256 contenido en el catálogo autenticado.
+    if($apiDigest!==null&&$apiDigest!==''){
+        if(!is_string($apiDigest)||!preg_match('/^sha256:([a-f0-9]{64})$/D',$apiDigest,$m))yz_fail('Digest GitHub no reconocido: '.$name);
+        if($sha!==null&&!hash_equals($sha,$m[1]))yz_fail('SHA del catalogo y GitHub no coinciden: '.$name);
+        $sha=$m[1];
     }
-    if($status!==200||!hash_equals($spec['sha'],hash('sha256',$body)))yz_fail('El archivo descargado no coincide con el SHA256 fijado para esta version.');
+    if(!yz_sha($sha))yz_fail('No hay un SHA256 verificable para '.$name.'.');
+    $base='https://api.github.com/repos/'.$repo;
+    [$status,$body,$location]=yz_request($base.'/releases/assets/'.$a['id'],'application/octet-stream',$bearer);
+    for($i=0;$i<3&&in_array($status,[301,302,303,307,308],true);$i++){
+        if(strtolower((string)parse_url($location,PHP_URL_HOST))==='api.github.com')yz_fail('Redireccion inesperada.');
+        [$status,$body,$location]=yz_request($location,'application/octet-stream'); // sin token
+    }
+    if($status!==200||strlen($body)!==$a['size']||!hash_equals($sha,hash('sha256',$body)))yz_fail('Integridad de descarga incorrecta: '.$name);
     return $body;
 }
+function yz_spec($s): bool {
+    return is_array($s)&&is_string($s['asset']??null)&&preg_match('/^[A-Za-z0-9][A-Za-z0-9._-]{0,175}\.zip$/D',$s['asset'])===1&&yz_sha($s['sha256']??null);
+}
+function yz_validate_catalog(array $c,string $tag): array {
+    if(($c['format']??null)!==1||($c['tag']??null)!==$tag||!yz_tag($tag)||!str_contains($tag,'-r')||!yz_spec($c['hosting']??null)||!yz_spec($c['database']??null)||!yz_tag($c['database']['tag']??null)||!is_string($c['database']['schemaVersion']??null)||!preg_match('/^[0-9A-Za-z._-]{1,45}$/D',$c['database']['schemaVersion'])||!is_array($c['updates']??null)||!array_is_list($c['updates'])||count($c['updates'])>100)yz_fail('Catalogo de distribucion incompatible.');
+    $from=[];
+    foreach($c['updates'] as $u){
+        if(!yz_spec($u)||!is_array($u['from']??null)||!array_is_list($u['from'])||!count($u['from'])||!yz_tag($u['database_tag']??null)||$u['database_tag']!==$c['database']['tag'])yz_fail('Ruta de actualizacion no admitida (se requiere mismo esquema).');
+        foreach($u['from'] as $f){
+            if(!yz_tag($f)||version_compare(yz_version($f),yz_version($tag),'>=')||isset($from[$f]))yz_fail('Origen duplicado, invalido o no anterior.');
+            $from[$f]=true;
+        }
+    }
+    return $c;
+}
+function yz_latest(string $bearer): array {
+    $r=yz_repo_release(YZ_HOSTING_REPO,$bearer);
+    $body=yz_asset(YZ_HOSTING_REPO,$r,YZ_CATALOG_NAME,$bearer);
+    if(strlen($body)>262144)yz_fail('Catalogo demasiado grande.');
+    $c=json_decode($body,true,64,JSON_THROW_ON_ERROR);
+    if(!is_array($c))yz_fail('Catalogo no valido.');
+    return [$r,yz_validate_catalog($c,$r['tag_name'])];
+}
+function yz_route(array $c,string $from,string $db): array {
+    foreach($c['updates'] as $u)if(in_array($from,$u['from'],true)&&$u['database_tag']===$db)return $u;
+    yz_fail('No existe un parche acumulativo autorizado desde '.$from.' con base '.$db.'. No se ha modificado la instalacion.');
+}
+
 function yz_unpack(string $file,string $dest): void {
     if(!mkdir($dest,0700))yz_fail('No se pudo crear staging.');
     $z=new ZipArchive();if($z->open($file)!==true)yz_fail('ZIP no valido.');
@@ -184,6 +229,11 @@ function yz_install(string $root,string $pub,string &$stage): void {
     if(!preg_match('/^[A-Za-z0-9.\-]{1,253}$/',$host)||!preg_match('/^[A-Za-z0-9_]{1,64}$/',$dbname)||$user===''||strlen($user)>128||$dbpass==='')yz_fail('Datos MySQL invalidos.');
     $login=trim(yz_post('root_login'));$pass=yz_post('root_pass');$empresa=trim(yz_post('empresa'));$rut=trim(yz_post('rut'));$suc=trim(yz_post('sucursal'));
     if(!preg_match('/^[A-Za-z0-9_.@-]{1,100}$/',$login)||strlen($pass)<12||strlen($pass)>72||!hash_equals($pass,yz_post('root_repeat'))||$empresa===''||strlen($empresa)>255||$rut===''||strlen($rut)>20||$suc===''||strlen($suc)>255||yz_post('confirm')!=='INSTALAR')yz_fail('Revise datos de empresa, ROOT y confirmacion.');
+    // Obtener catálogo antes de escribir en MySQL o crear un bloqueo persistente.
+    $stage='Consulta de ultima Release estable';
+    [$release,$catalog]=yz_latest($bearer);
+    $dbRelease=yz_repo_release(YZ_DATABASE_REPO,$bearer,$catalog['database']['tag']);
+    $packages=['hosting'=>[$catalog['hosting'],YZ_HOSTING_REPO,$release], 'database'=>[$catalog['database'],YZ_DATABASE_REPO,$dbRelease]];
     // Marca persistente: evita una segunda ejecucion y protege de instalaciones parciales.
     $lock=fopen($root.'/.setup-in-progress','x');if($lock===false)yz_fail('Ya hay una instalacion en curso.');fwrite($lock,gmdate('c'));fclose($lock);chmod($root.'/.setup-in-progress',0600);
     $GLOBALS['yz_progress_root']=$root;
@@ -191,11 +241,12 @@ function yz_install(string $root,string $pub,string &$stage): void {
     $work=$root.'/.setup-work';if(!mkdir($work,0700))yz_fail('No se pudo crear staging.');
     yz_event('Preparación',7,'Área temporal privada creada.');
     $stage='Descarga y verificacion SHA256';
-    foreach(YZ_PACKAGES as $kind=>$spec){
+    foreach($packages as $kind=>[$spec,$repo,$packageRelease]){
         $label=$kind==='hosting'?'Hosting':'Database';$start=$kind==='hosting'?8:22;
         $stage='Descarga y verificacion SHA256: '.$label;
         yz_event('Descargas',$start,'Conectando con GitHub: '.$label.'.');
-        $bytes=yz_fetch($spec,$bearer,$start,$label);
+        yz_event('Descargas',$start+2,$label.': Release '.$packageRelease['tag_name'].'; descargando '.$spec['asset'].'.');
+        $bytes=yz_asset($repo,$packageRelease,$spec['asset'],$bearer,$spec['sha256']);
         yz_event('Descargas',$start+9,$label.': SHA256 correcto ('.number_format(strlen($bytes),0,',','.').' bytes).');
         $file=$work.'/'.$kind.'.zip';if(file_put_contents($file,$bytes,LOCK_EX)!==strlen($bytes))yz_fail('No se pudo guardar paquete.');chmod($file,0600);unset($bytes);
         yz_event('Descargas',$start+10,'Extrayendo '.$label.' en el directorio privado.');
@@ -205,12 +256,15 @@ function yz_install(string $root,string $pub,string &$stage): void {
     $stage='Validacion de paquetes';yz_event('Preparación',36,'Validando estructura del hosting y manifiesto SQL.');$h=$work.'/hosting';$d=$work.'/database';
     if(!is_file($h.'/public/index.php')||!is_file($h.'/app/servicios/Base.php')||!is_file($h.'/config/database.example.php')||is_file($h.'/config/database.php'))yz_fail('Hosting no coincide con estructura limpia.');
     $manifest=json_decode((string)file_get_contents($d.'/manifest.json'),true,512,JSON_THROW_ON_ERROR);
-    if(($manifest['schemaVersion']??'')!=='2026.12.14'||count($manifest['tables']??[])!==95||count($manifest['views']??[])!==2||count($manifest['triggers']??[])!==3)yz_fail('Manifiesto SQL incompatible.');
+    if(!is_array($manifest)||($manifest['kind']??'')!=='fresh-install-schema'||($manifest['schemaVersion']??'')!==$catalog['database']['schemaVersion'])yz_fail('Manifiesto SQL incompatible.');
+    foreach(['tables','views','triggers'] as $key){$list=$manifest[$key]??null;if(!is_array($list)||!array_is_list($list)||count($list)>5000||count(array_unique($list,SORT_REGULAR))!==count($list))yz_fail('Inventario SQL invalido.');foreach($list as $name)if(!is_string($name)||!preg_match('/^[A-Za-z0-9_]{1,64}$/D',$name))yz_fail('Nombre SQL incompatibile.');}
+    foreach(['empresas','sucursales','usuarios'] as $required)if(!in_array($required,$manifest['tables'],true))yz_fail('El esquema no ofrece el contrato de instalacion.');
+    if(!is_array($manifest['files']??null)||!array_is_list($manifest['files'])||count($manifest['files'])!==3)yz_fail('Lista SQL incompatible.');
     $expected=['database/esquema.sql','database/disparadores.sql','database/datos_iniciales.sql'];$statements=[];
     foreach($manifest['files'] as $i=>$f){if(($f['path']??'')!==($expected[$i]??null)||!hash_equals($f['sha256'],hash_file('sha256',$d.'/'.$f['path'])))yz_fail('Integridad SQL incorrecta.');$statements[$i]=yz_sql((string)file_get_contents($d.'/'.$f['path']));}
-    if(count($statements)!==3||count($statements[1])!==3)yz_fail('Orden de SQL no valido.');
+    if(count($statements)!==3||count($statements[1])!==count($manifest['triggers']))yz_fail('Orden de SQL no valido.');
     foreach(yz_items($h) as $n)if($n!=='public'&&file_exists($root.'/'.$n))yz_fail('Colision en destino.');
-    foreach(yz_items($h.'/public') as $n)if(file_exists($pub.'/'.$n)||is_link($pub.'/'.$n))yz_fail('Colision en raiz web.');
+    foreach(yz_items($h.'/public') as $n)if(in_array(strtolower($n),['setup.php','update.php'],true)||file_exists($pub.'/'.$n)||is_link($pub.'/'.$n))yz_fail('Colision en raiz web.');
     yz_event('Preparación',40,'Paquetes y scripts SQL verificados. Comprobando destino web.');
     $webSource=$h.'/public';
     if($layout['shared']){
@@ -228,7 +282,7 @@ function yz_install(string $root,string $pub,string &$stage): void {
         $total=array_sum(array_map('count',$statements));$executed=0;$labels=['Estructura e índices','Disparadores','Datos iniciales'];
         yz_event('Base de datos',49,'Base vacía confirmada. Aplicando '.$total.' sentencias SQL.');
         foreach($statements as $i=>$list){yz_event('Base de datos',49+(int)floor(28*$executed/max(1,$total)),'Iniciando: '.$labels[$i].'.');foreach($list as $j=>$sql){$stage='SQL '.($i+1).', sentencia '.($j+1);$p->exec($sql);$executed++;if($executed%5===0||$j===count($list)-1)yz_event('Base de datos',49+(int)floor(28*$executed/max(1,$total)),'SQL: '.$executed.' de '.$total.' sentencias ejecutadas.');}}
-        $stage='Verificacion de tablas, vistas y disparadores';yz_event('Base de datos',78,'Verificando inventario de objetos MySQL.');yz_verify_schema($p,$manifest);yz_event('Base de datos',81,'95 tablas, 2 vistas y 3 disparadores verificados.');
+        $stage='Verificacion de tablas, vistas y disparadores';yz_event('Base de datos',78,'Verificando inventario de objetos MySQL.');yz_verify_schema($p,$manifest);yz_event('Base de datos',81,count($manifest['tables']).' tablas, '.count($manifest['views']).' vistas y '.count($manifest['triggers']).' disparadores verificados.');
         $stage='Creacion de empresa, sucursal y cuenta ROOT';yz_event('Configuración',83,'Creando empresa, sucursal y cuenta ROOT.');$p->beginTransaction();
         try{$eid=yz_uid();$sid=yz_uid();$uid=yz_uid();
             $p->prepare('INSERT INTO empresas(id,rut,nombre) VALUES(?,?,?)')->execute([$eid,$rut,$empresa]);
@@ -237,7 +291,7 @@ function yz_install(string $root,string $pub,string &$stage): void {
         }catch(Throwable $e){if($p->inTransaction())$p->rollBack();throw $e;}
         $stage='Configuracion privada';yz_event('Configuración',86,'Cuenta y empresa creadas. Escribiendo configuración privada.');$cfg=['host'=>$host,'db'=>$dbname,'user'=>$user,'password'=>$dbpass,'setup_key'=>''];
         $content="<?php\nreturn ".var_export($cfg,true).";\n";if(file_put_contents($h.'/config/database.php',$content,LOCK_EX)!==strlen($content))yz_fail('No se pudo escribir configuracion.');chmod($h.'/config/database.php',0600);
-        // Inicializa identidad institucional R28 sin alterar el esquema SQL.
+        // Inicializa identidad institucional sin alterar el esquema SQL.
         $identity=['empresa'=>$empresa,'color'=>'#790d1c'];
         $brandHost=$layout['shared']?$layout['host']:strtolower((string)($_SERVER['SERVER_NAME']??''));
         if(preg_match('/^[a-z0-9.-]+(?::[0-9]{1,5})?$/D',$brandHost)&&filter_var('https://'.$brandHost,FILTER_VALIDATE_URL))$identity['url_publica']='https://'.$brandHost;
@@ -249,8 +303,8 @@ function yz_install(string $root,string $pub,string &$stage): void {
         foreach(yz_items($h) as $n)if(($layout['shared']||$n!=='public')&&!rename($h.'/'.$n,$root.'/'.$n))yz_fail('No se pudo mover componente privado.');
         $names=yz_items($webSource);$copied=0;foreach($names as $n)if($n!=='index.php'){if(!rename($webSource.'/'.$n,$pub.'/'.$n))yz_fail('No se pudo mover recurso web.');$copied++;if($copied%5===0||$copied===count($names)-1)yz_event('Publicación',90+(int)floor(6*$copied/max(1,count($names)-1)),'Publicación web: '.$copied.' de '.(count($names)-1).' componentes.');}
         if(!rename($webSource.'/index.php',$pub.'/index.php'))yz_fail('No se pudo activar dashboard.');
-        $stage='Cierre del instalador';yz_event('Finalización',97,'Dashboard publicado. Cerrando instalación y retirando autorización.');
-        if(file_put_contents($root.'/.setup-installed',YZ_TAG."\n".gmdate('c'),LOCK_EX)===false)yz_fail('No se pudo registrar finalizacion.');chmod($root.'/.setup-installed',0600);
+        $stage='Cierre del instalador';yz_event('Finalización',97,'Dashboard '.$catalog['tag'].' publicado. Cerrando instalación.');
+        if(file_put_contents($root.'/.setup-installed',$catalog['tag']."\n".gmdate('c')."\n".$catalog['database']['tag']."\n",LOCK_EX)===false)yz_fail('No se pudo registrar finalizacion.');chmod($root.'/.setup-installed',0600);
         if(!unlink($root.'/.setup-key'))yz_fail('Retire manualmente la autorizacion privada.');
         yz_remove($work);if(!unlink($root.'/.setup-in-progress'))yz_fail('No se pudo retirar bloqueo de instalación.');
     }finally{$q=$p->prepare('SELECT RELEASE_LOCK(?)');$q->execute([$dbLock]);}
@@ -271,7 +325,7 @@ if(isset($_GET['status'])){
 $async=$_SERVER['REQUEST_METHOD']==='POST'&&($_SERVER['HTTP_X_YZ_SETUP']??'')==='progress';
 $checks=['PHP 8.1 o superior'=>version_compare(PHP_VERSION,'8.1.0','>='),'PDO MySQL'=>extension_loaded('pdo_mysql'),'cURL'=>extension_loaded('curl'),'ZIP'=>class_exists('ZipArchive'),'OpenSSL'=>extension_loaded('openssl')];
 try{
-    $layout=yz_layout($pub);$root=$layout['root'];if(is_file($root.'/.setup-installed')){http_response_code(410);exit('Instalador bloqueado. Retire setup.php.');}yz_rootcheck($root,$pub);if(in_array(false,$checks,true))yz_fail('Faltan requisitos PHP.');$ready=true;
+    $layout=yz_layout($pub);$root=$layout['root'];if(is_file($root.'/.setup-installed')){if(is_file($pub.'/update.php')){header('Location: update.php',true,303);exit;}http_response_code(410);exit('Ya existe una instalacion. Abra update.php para consultar la ultima Release. No se reinstalara.');}yz_rootcheck($root,$pub);if(in_array(false,$checks,true))yz_fail('Faltan requisitos PHP.');$ready=true;
     if($_SERVER['REQUEST_METHOD']==='POST'){
         if(!hash_equals($_SESSION['csrf'],yz_post('csrf')))yz_fail('Sesión de instalación vencida.');
         $run=yz_post('run');if(!preg_match('/^[a-f0-9]{32}$/D',$run))yz_fail('Identificador de instalación inválido.');
@@ -279,7 +333,7 @@ try{
         $runs[$run]=time()+3600;$_SESSION['yz_runs']=array_slice($runs,-8,null,true);$GLOBALS['yz_run']=$run;
         session_write_close(); // El visor puede consultar el estado sin esperar al bloqueo de sesión.
         ignore_user_abort(true);set_time_limit(240);yz_install($root,$pub,$stage);
-        $done=true;$message='Instalación inicial completada. Retire setup.php y revoque el acceso temporal a GitHub. Pruebe el dashboard antes de usarlo.';
+        $done=true;$message='Instalación inicial completada. Puede conservar setup.php: una instalación completada redirigirá a update.php. Revoque el acceso temporal a GitHub. Pruebe el dashboard antes de usarlo.';
         yz_event('Finalización',100,'Instalación inicial completada.','success');
         if($async)yz_response(['ok'=>true,'message'=>$message,'events'=>yz_events($root,$run)]);
     }
@@ -298,16 +352,16 @@ $formRun=bin2hex(random_bytes(16));$csrf=$_SESSION['csrf']??'';if(session_status
 <style nonce="<?=yz_h($nonce)?>">
 :root{color-scheme:light;--ink:#222d3e;--muted:#657284;--wine:#781b32;--wine2:#a83c52;--line:#e2e6ec;--paper:#fff;--green:#167453;--bg:#eef1f5}*{box-sizing:border-box}body{margin:0;font:15px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--ink);background:radial-gradient(ellipse at 90% 0%,#e7dce2 0,transparent 38%),var(--bg);min-height:100vh}button,input{font:inherit}button,a{touch-action:manipulation}a{color:var(--wine)}.shell{max-width:1180px;margin:32px auto;padding:0 22px}.top{display:flex;align-items:center;justify-content:space-between;margin-bottom:22px;gap:12px}.brand{display:flex;align-items:center;gap:13px;font-weight:760;font-size:21px;letter-spacing:-.5px}.mark{width:46px;height:46px;border-radius:13px;background:var(--wine);display:grid;place-items:center;color:white;font-size:18px;font-weight:800;letter-spacing:-1px;box-shadow:0 5px 15px #781b3229}.top small,.muted{color:var(--muted)}.version{font-size:12px;color:#7b4252;border:1px solid #d9bdc6;background:#f9f3f5;border-radius:99px;padding:6px 12px;white-space:nowrap}.frame{display:grid;grid-template-columns:278px minmax(0,1fr);background:white;border:1px solid #dce1e7;box-shadow:0 18px 65px #26334812;border-radius:20px;overflow:hidden;min-height:650px}.rail{background:linear-gradient(150deg,#251d2c,#412032 65%,#63243a);padding:30px 23px;color:white;display:flex;flex-direction:column}.rail .eyebrow{color:#efbdc9;font-size:10px;letter-spacing:2px;font-weight:750}.rail h2{font-size:26px;line-height:1.2;letter-spacing:-.6px;margin:12px 0}.rail p{color:#e1cbd2;font-size:13px;margin:0 0 28px}.steps{display:grid;gap:6px}.step{display:flex;align-items:center;gap:12px;border:1px solid transparent;padding:11px 9px;border-radius:10px;color:#e0cdd4;font-size:13px}.step b{display:grid;place-items:center;width:30px;height:30px;border:1px solid #ffffff42;border-radius:50%;flex:none;font-size:12px}.step.active{background:#ffffff16;color:#fff;border-color:#ffffff25}.step.active b{background:#fff;color:#781b32;border-color:white}.step.complete b{background:#2a7f64;border-color:#2a7f64;color:white}.railfoot{margin-top:auto;padding-top:28px;font-size:11px;color:#d8b9c5}.content{min-width:0;padding:42px 44px;display:flex;flex-direction:column}.overline{color:var(--wine);text-transform:uppercase;font-size:11px;letter-spacing:1.6px;font-weight:800}.pane h1,.progress-view h1{font-size:clamp(25px,3vw,34px);line-height:1.15;letter-spacing:-1px;margin:10px 0 12px}.intro{color:var(--muted);margin:0 0 24px;max-width:66ch}.pane{margin-bottom:28px}.js .pane{display:none}.js .pane.active{display:block;animation:enter .32s ease both}@keyframes enter{from{opacity:0;transform:translateY(9px)}to{opacity:1;transform:none}}.checks{border:1px solid var(--line);border-radius:12px;overflow:hidden;margin:20px 0}.check{display:flex;justify-content:space-between;align-items:center;padding:12px 16px;gap:12px;border-bottom:1px solid var(--line)}.check:last-child{border-bottom:0}.ok{color:var(--green);font-weight:700}.bad{color:#a72b3d;font-weight:700}.grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}.field{margin:0 0 16px}label{display:block;font-size:13px;font-weight:650;margin:0 0 7px}input:not([type=checkbox]){width:100%;min-height:46px;border:1px solid #cdd4de;border-radius:9px;padding:10px 12px;color:var(--ink);background:#fff;outline:none}input:focus{border-color:var(--wine2);box-shadow:0 0 0 3px #a83c5218}.choice{display:flex;align-items:flex-start;gap:9px;font-weight:500;margin:12px 0}.choice input{accent-color:var(--wine);margin-top:5px}.notice{padding:14px 16px;border-radius:10px;background:#f4f6f9;color:#4a586c;font-size:13px;border:1px solid #e3e8ee;margin:18px 0}.notice.warn{background:#fff8ee;border-color:#f0d6aa;color:#80511b}.notice.error{background:#fff0f2;border-color:#f0c5ce;color:#8a2238}.nav{display:flex;align-items:center;justify-content:space-between;border-top:1px solid var(--line);padding-top:20px;gap:12px;margin-top:auto}.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;border:0;border-radius:9px;padding:12px 20px;background:var(--wine);color:#fff;font-weight:650;text-decoration:none;cursor:pointer;transition:background .2s,transform .2s;min-height:46px}.btn:hover{background:#982a45;transform:translateY(-1px)}.btn.secondary{background:#f0f2f5;color:#3a4658}.btn.secondary:hover{background:#e5e8ed}.btn:disabled{opacity:.4;cursor:default;transform:none}.js-only{display:none}.js .js-only{display:flex}.js .review{display:grid}.js .fallback{display:none}.form{display:flex;flex-direction:column;flex:1}.review{border:1px solid var(--line);border-radius:12px;padding:16px;margin:18px 0;display:grid;gap:9px}.review div{display:flex;justify-content:space-between;gap:12px;overflow-wrap:anywhere}.review span{color:var(--muted)}.review strong{text-align:right}.progress-view[hidden],.form[hidden],.pane[hidden],.btn[hidden]{display:none!important}.progress-view{animation:enter .35s ease both}.progress-top{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:30px}.percent{font-size:30px;font-weight:750;font-variant-numeric:tabular-nums;color:var(--wine)}progress{display:block;width:100%;height:12px;border:0;border-radius:999px;background:#e9edf2;overflow:hidden;accent-color:var(--wine)}progress::-webkit-progress-bar{background:#e9edf2;border-radius:999px}progress::-webkit-progress-value{background:linear-gradient(90deg,#781b32,#be5a70);border-radius:999px;transition:width .4s ease}progress::-moz-progress-bar{background:#982a45;border-radius:999px}.op{display:flex;align-items:center;gap:9px;margin:15px 0 22px;color:#526071;font-size:14px}.spinner{width:16px;height:16px;border:2px solid #e5c9d1;border-top-color:var(--wine);border-radius:50%;animation:spin .9s linear infinite;flex:none}@keyframes spin{to{transform:rotate(360deg)}}.terminal{border-radius:12px;overflow:hidden;background:#192130;color:#dce4ed;border:1px solid #2d3848}.terminal-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 15px;border-bottom:1px solid #354050;font-size:12px;color:#bdc8d7}.terminal-head button{border:0;background:transparent;color:#c4d4e5;cursor:pointer;font-size:12px}.terminal-body{height:270px;overflow:auto;padding:13px 15px;overscroll-behavior:contain;font:12px/1.7 ui-monospace,SFMono-Regular,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere}.logline{display:grid;grid-template-columns:68px 1fr;gap:10px;padding:3px 0}.logtime{color:#8d9caf}.logline.error{color:#ffadb9}.logline.success{color:#a2e8b8}.footer{display:flex;justify-content:space-between;gap:10px;color:#778293;font-size:12px;margin:18px 3px}.result{margin-top:20px}.result:empty{display:none}.actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:22px}.noscript{margin:10px 0;color:#80511b}.sr{position:absolute;clip:rect(0,0,0,0);width:1px;height:1px;overflow:hidden}.stepcount{font-size:12px;color:var(--muted)}@media(max-width:780px){.shell{margin:14px auto;padding:0 12px}.frame{grid-template-columns:1fr}.rail{padding:20px}.rail h2,.rail p,.railfoot{display:none}.steps{display:flex;gap:4px;justify-content:space-between;margin-top:10px}.step{padding:5px}.step span{display:none}.content{padding:26px 20px;min-height:480px}.grid{grid-template-columns:1fr;gap:0}.top small{display:none}.footer{flex-wrap:wrap}.terminal-body{height:220px}.version{font-size:10px}.brand{font-size:18px}}@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
 </style></head><body>
-<div class="shell"><div class="top"><div class="brand"><span class="mark" aria-hidden="true">YZ</span><div>Huellero YZ <small> / Setup</small></div></div><span class="version">0.1.3 · PRELIMINAR</span></div>
+<div class="shell"><div class="top"><div class="brand"><span class="mark" aria-hidden="true">YZ</span><div>Huellero YZ <small> / Setup</small></div></div><span class="version">1.0.0 · UNIVERSAL</span></div>
 <div class="frame"><aside class="rail"><span class="eyebrow">ASISTENTE DE INSTALACIÓN</span><h2>Tu nuevo<br>entorno YZ.</h2><p>Prepara el sistema en seis etapas. Los paquetes se verifican antes de instalarse.</p><div class="steps" aria-label="Etapas del asistente">
 <?php foreach(['Requisitos','Descarga autorizada','Base de datos','Empresa y sucursal','Cuenta ROOT','Confirmación'] as $i=>$name):?><div class="step<?=$i===0?' active':''?>" data-step="<?=$i?>"><b><?=str_pad((string)($i+1),2,'0',STR_PAD_LEFT)?></b><span><?=yz_h($name)?></span></div><?php endforeach;?><div class="step" data-step="6"><b>07</b><span>Instalación</span></div></div><div class="railfoot">DISTRIBUCIÓN CONTROLADA<br><?=yz_h(YZ_TAG)?> · Database 2026.12.14<br>Instalación nueva de pruebas</div></aside>
 <main class="content" id="main">
 <?php if($message!==''):?><div class="notice <?=$done?'':'error'?>" role="alert"><?=yz_h($message)?></div><?php endif;?>
-<?php if($done):?><div class="pane"><div class="overline">Finalización</div><h1>Instalación completada</h1><p>Se verificaron 95 tablas, 2 vistas y 3 disparadores. Pruebe el acceso ROOT y los módulos antes de utilizar datos reales.</p><a class="btn" href="index.php">Abrir dashboard</a></div><?php else:?>
+<?php if($done):?><div class="pane"><div class="overline">Finalización</div><h1>Instalación completada</h1><p>Se verificó el inventario SQL de la Release. Pruebe el acceso ROOT y los módulos antes de utilizar datos reales.</p><a class="btn" href="index.php">Abrir dashboard</a></div><?php else:?>
 <form method="post" class="form" id="wizard" autocomplete="off"><input type="hidden" name="csrf" value="<?=yz_h($csrf)?>"><input type="hidden" name="run" value="<?=yz_h($formRun)?>">
 <section class="pane active" data-pane="0"><div class="overline">01 / 06 · Preparación</div><h1>Comprobemos tu servidor</h1><p class="intro">Antes de comenzar, verificamos que el entorno reúna los requisitos técnicos necesarios.</p><div class="checks"><?php foreach($checks as $n=>$ok):?><div class="check"><span><?=yz_h($n)?></span><span class="<?=$ok?'ok':'bad'?>"><?=$ok?'✓ Disponible':'× No disponible'?></span></div><?php endforeach;?></div><div class="notice">DocumentRoot en public/ exclusivo. En cPanel restringido, los componentes privados permanecen fuera de public_html. No instalar sobre producción.</div><?php if(!$ready):?><div class="notice warn">La instalación está bloqueada. Revise el mensaje superior. No retire marcas ni reutilice una base parcial sin verificar el entorno.</div><?php endif;?></section>
 <?php if($ready):?>
-<section class="pane" data-pane="1"><div class="overline">02 / 06 · Autorización</div><h1>Conecta tus repositorios</h1><p class="intro">Utilizaremos las Releases privadas fijadas de Hosting y Database. No se consulta latest automáticamente.</p><div class="field"><label for="install_key">Clave local de instalación</label><input id="install_key" name="install_key" type="password" required autocomplete="off"></div><div class="field"><label for="github_access">Token temporal GitHub (Contents: read)</label><input id="github_access" name="github_access" type="password" required autocomplete="off"></div><div class="notice">El token no se conserva en archivos, sesiones ni configuración. Revóquelo al finalizar. Utilice HTTPS con certificado válido.</div></section>
+<section class="pane" data-pane="1"><div class="overline">02 / 06 · Autorización</div><h1>Conecta tus repositorios</h1><p class="intro">Consultaremos la última Release estable de Hosting y la versión compatible de Database indicada en su catálogo. Cada descarga se verifica por SHA256.</p><div class="field"><label for="install_key">Clave local de instalación</label><input id="install_key" name="install_key" type="password" required autocomplete="off"></div><div class="field"><label for="github_access">Token temporal GitHub (Contents: read)</label><input id="github_access" name="github_access" type="password" required autocomplete="off"></div><div class="notice">El token no se conserva en archivos, sesiones ni configuración. Revóquelo al finalizar. Utilice HTTPS con certificado válido.</div></section>
 <section class="pane" data-pane="2"><div class="overline">03 / 06 · Almacenamiento</div><h1>Configura la base de datos</h1><p class="intro">Selecciona una base vacía con un usuario exclusivo para esta instalación.</p><div class="grid"><div class="field"><label for="db_host">Servidor</label><input id="db_host" name="db_host" value="localhost" required></div><div class="field"><label for="db_name">Base de datos vacía</label><input id="db_name" name="db_name" required pattern="[A-Za-z0-9_]{1,64}"></div><div class="field"><label for="db_user">Usuario MySQL</label><input id="db_user" name="db_user" required></div><div class="field"><label for="db_pass">Contraseña MySQL</label><input id="db_pass" name="db_pass" type="password" required autocomplete="off"></div></div><label class="choice"><input type="checkbox" name="create_db" value="1">Crear base si no existe (requiere privilegio CREATE DATABASE)</label><div class="notice">En cPanel crea la base previamente. No se borran bases ni tablas existentes.</div></section>
 <section class="pane" data-pane="3"><div class="overline">04 / 06 · Organización</div><h1>Identifica tu empresa</h1><p class="intro">Define los registros institucionales iniciales de Huellero YZ.</p><div class="grid"><div class="field"><label for="empresa">Razón social</label><input id="empresa" name="empresa" maxlength="255" required></div><div class="field"><label for="rut">RUT</label><input id="rut" name="rut" maxlength="20" required></div></div><div class="field"><label for="sucursal">Sucursal inicial</label><input id="sucursal" name="sucursal" maxlength="255" required></div><div class="notice">La razón social será también el nombre institucional inicial. Podrás configurar el color y la URL desde ROOT después de instalar.</div></section>
 <section class="pane" data-pane="4"><div class="overline">05 / 06 · Administración</div><h1>Crea tu cuenta ROOT</h1><p class="intro">La cuenta inicial tendrá acceso completo a la administración del sistema.</p><div class="field"><label for="root_login">Usuario</label><input id="root_login" name="root_login" required pattern="[A-Za-z0-9_.@\-]{1,100}"></div><div class="grid"><div class="field"><label for="root_pass">Contraseña (12 a 72 bytes)</label><input id="root_pass" name="root_pass" type="password" required minlength="12" autocomplete="new-password"></div><div class="field"><label for="root_repeat">Repetir contraseña</label><input id="root_repeat" name="root_repeat" type="password" required minlength="12" autocomplete="new-password"></div></div><div class="notice">Utilice una contraseña distinta de la cuenta de producción.</div></section>
@@ -316,7 +370,7 @@ $formRun=bin2hex(random_bytes(16));$csrf=$_SESSION['csrf']??'';if(session_status
 <noscript><p class="noscript">JavaScript está desactivado. Puede instalar con el formulario completo, pero no verá el progreso en vivo.</p></noscript>
 <?php endif;?></form>
 <?php if($ready):?><section class="progress-view" id="progressView" hidden><div class="overline">07 · Instalación en curso</div><h1 id="progressTitle">Instalando Huellero YZ</h1><p class="intro" id="progressIntro">Las operaciones del servidor aparecerán en el visor. El porcentaje representa etapas completadas, no tiempo restante.</p><div class="progress-top"><strong id="phase">Preparando solicitud</strong><span class="percent" id="percent">0%</span></div><progress id="bar" max="100" value="0" aria-label="Progreso de instalación"></progress><div class="op"><span class="spinner" id="spinner" aria-hidden="true"></span><span id="operation" role="status">Enviando la solicitud al servidor…</span></div><div class="terminal"><div class="terminal-head"><span>REGISTRO DE OPERACIONES · UTC</span><button type="button" id="copyLog">Copiar registro</button></div><div class="terminal-body" id="log" role="log" aria-label="Registro de operaciones" tabindex="0"></div></div><div class="result" id="result" role="alert"></div><div class="actions"><a class="btn" id="dashboard" href="index.php" hidden>Abrir dashboard →</a><a class="btn secondary" id="reload" href="setup.php" hidden>Revisar estado del instalador</a></div></section><?php endif;?>
-<?php endif;?></main></div><div class="footer"><span>Huellero YZ · Instalación segura de pruebas</span><span>PHP · MySQL · GitHub Releases</span></div></div>
+<?php endif;?></main></div><div class="footer"><span>Huellero YZ · Instalación universal</span><span>PHP · MySQL · GitHub Releases</span></div></div>
 <?php if($ready&&!$done):?><script nonce="<?=yz_h($nonce)?>">
 (()=>{'use strict';const $=id=>document.getElementById(id),form=$('wizard'),panes=[...document.querySelectorAll('[data-pane]')],steps=[...document.querySelectorAll('[data-step]')];document.documentElement.classList.add('js');let page=0,busy=false,finished=false,seen=0,percent=0,run=form.elements.run.value,pollTimer=null;
 function rail(n){steps.forEach((el,i)=>{el.classList.toggle('active',i===n);el.classList.toggle('complete',i<n);if(i===n)el.setAttribute('aria-current','step');else el.removeAttribute('aria-current');el.querySelector('b').textContent=i<n?'✓':String(i+1).padStart(2,'0')})}
